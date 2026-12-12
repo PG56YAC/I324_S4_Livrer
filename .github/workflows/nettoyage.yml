@@ -1,34 +1,53 @@
 name: Nettoyage
 
-# Efface régulièrement les commentaires du bot (plus de 10 minutes),
-# pour que les réponses ne restent pas visibles dans le dépôt public.
-# Les exécutions ne sont pas effacées : leurs journaux ne contiennent aucune réponse,
-# et chaque suppression compterait dans la limite de 1000 appels par heure du dépôt.
+# Une fois par jour, tout seul : efface ce que les élèves ont laissé depuis plus de 24 heures
+# (commentaires du bot, branches et tags des élèves), pour que les réponses ne restent pas visibles.
+# Les branches et les tags de l'enseignant (GARDER_…) ne sont jamais touchés.
 on:
   schedule:
-    - cron: '*/15 * * * *'
+    - cron: '17 3 * * *'
   workflow_dispatch:
 
 permissions:
-  actions: write
   contents: write
-
-concurrency:
-  group: nettoyage
-  cancel-in-progress: false
+  issues: write
+  pull-requests: write
 
 jobs:
   nettoyage:
     name: Nettoyage
     runs-on: ubuntu-latest
+    env:
+      GH_TOKEN: ${{ github.token }}
+      REPO: ${{ github.repository }}
+      GARDER_BRANCHES: '^main$'
+      GARDER_TAGS: '^$'
     steps:
-      - name: Supprimer les commentaires du bot
-        env:
-          GH_TOKEN: ${{ github.token }}
-          REPO: ${{ github.repository }}
+      - name: Commentaires du bot de plus de 24 heures
         run: |
-          gh api --paginate "repos/$REPO/comments?per_page=100" \
-            --jq '.[] | select(.user.login == "github-actions[bot]") | select((now - (.created_at | fromdateiso8601)) > 600) | .id' \
-          | while read -r id; do
-              gh api -X DELETE "repos/$REPO/comments/$id" > /dev/null || true
+          for chemin in comments issues/comments; do
+            gh api --paginate "repos/$REPO/$chemin?per_page=100" \
+              --jq '.[] | select(.user.login == "github-actions[bot]") | select((now - (.created_at | fromdateiso8601)) > 86400) | .id' \
+            | while read -r id; do
+                gh api -X DELETE "repos/$REPO/$chemin/$id" > /dev/null && echo "commentaire $id effacé" || true
+              done
+          done
+      - name: Branches et tags des élèves de plus de 24 heures
+        run: |
+          maintenant=$(date +%s)
+          gh api --paginate "repos/$REPO/branches?per_page=100" \
+            --jq '.[] | select(.name | test(env.GARDER_BRANCHES) | not) | "\(.name) \(.commit.sha)"' \
+          | while read -r nom sha; do
+              d=$(gh api "repos/$REPO/commits/$sha" --jq '.commit.committer.date') || continue
+              if [ $((maintenant - $(date -d "$d" +%s))) -gt 86400 ]; then
+                gh api -X DELETE "repos/$REPO/git/refs/heads/$nom" > /dev/null && echo "branche $nom effacée" || true
+              fi
+            done
+          gh api --paginate "repos/$REPO/tags?per_page=100" \
+            --jq '.[] | select(.name | test(env.GARDER_TAGS) | not) | "\(.name) \(.commit.sha)"' \
+          | while read -r nom sha; do
+              d=$(gh api "repos/$REPO/commits/$sha" --jq '.commit.committer.date') || continue
+              if [ $((maintenant - $(date -d "$d" +%s))) -gt 86400 ]; then
+                gh api -X DELETE "repos/$REPO/git/refs/tags/$nom" > /dev/null && echo "tag $nom effacé" || true
+              fi
             done

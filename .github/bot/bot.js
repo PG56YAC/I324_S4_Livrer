@@ -58,6 +58,8 @@ const permsPaquets = (w) => {
     const p = [w && w.permissions, ...jobs(w).map((j) => j.permissions)];
     return p.some((x) => x === 'write-all' || (x && typeof x === 'object' && x.packages === 'write'));
 };
+// Réponse fausse : la citer, puis dire l'écart (sans donner la bonne réponse)
+const cite = (q, v) => `\`${q}\` : vous avez écrit « ${String(v || '').trim()} ». `;
 function lireReponses(t) {
     if (t === null) return null;
     const r = {};
@@ -122,7 +124,7 @@ const MISSIONS = [
         verifier: async (c) => {
             if (!c.depuisMain) return { ok: false, aide: 'Votre branche ne part pas de `main`. Recréez-la depuis `origin/main`.' };
             if (!c.reponses) return { ok: false, aide: `Le fichier \`reponses/${c.pseudo}.md\` est introuvable sur votre branche.` };
-            if (!/hello from docker/.test(normaliser(c.reponses.q1 || ''))) return { ok: false, aide: '`q1` : recopiez la première phrase affichée par `docker run hello-world`.' };
+            if (!/hello from docker/.test(normaliser(c.reponses.q1 || ''))) return { ok: false, aide: cite('q1', c.reponses.q1) + 'Recopiez la première phrase affichée par `docker run hello-world`.' };
             return OK;
         },
         bilan: () => [
@@ -151,7 +153,7 @@ const MISSIONS = [
             if (!/npm ci/.test(d)) return { ok: false, aide: 'Le `Dockerfile` n\'installe pas les dépendances.' };
             if (!/--omit[= ]dev|--production|NODE_ENV[= ]production/.test(d)) return { ok: false, aide: 'Léa ne veut que ce qui sert en production : jest, eslint et les autres outils de développement n\'ont rien à faire dans l\'image.' };
             if (!/^\s*(CMD|ENTRYPOINT)\b/im.test(d)) return { ok: false, aide: 'Le `Dockerfile` ne dit pas quelle commande lancer au démarrage du conteneur.' };
-            if (!/listening on port 3000/.test(normaliser(c.reponses.q2 || ''))) return { ok: false, aide: '`q2` : lancez le conteneur et recopiez la dernière phrase qu\'il affiche.' };
+            if (!/listening on port 3000/.test(normaliser(c.reponses.q2 || ''))) return { ok: false, aide: cite('q2', c.reponses.q2) + (/using sqlite/.test(normaliser(c.reponses.q2 || '')) ? 'C\'est l\'avant-dernière phrase. ' : '') + 'Lancez le conteneur et recopiez la dernière phrase qu\'il affiche.' };
             return OK;
         },
         bilan: () => [
@@ -214,9 +216,9 @@ const MISSIONS = [
             const v = (await versionsImage()).find((x) => ((x.metadata || {}).container || {}).tags?.includes(c.pseudo));
             if (!v) return { ok: false, aide: 'Je ne trouve plus votre image dans le registre.' };
             const m = /sha256:([0-9a-f]{12,64})/i.exec(c.reponses.q3 || '');
-            if (!m) return { ok: false, aide: '`q3` : recopiez la ligne `Digest: sha256:…` affichée par `docker pull`.' };
+            if (!m) return { ok: false, aide: cite('q3', c.reponses.q3) + (/^[0-9a-f]{12,64}$/i.test((c.reponses.q3 || '').trim()) ? 'Il manque le début : `sha256:`. ' : '') + 'Recopiez la ligne `Digest: sha256:…` affichée par `docker pull`.' };
             // Chaque push republie l'image : un digest d'une version précédente reste accepté
-            if (!(await versionsImage()).some((x) => x.name.toLowerCase().startsWith(`sha256:${m[1].toLowerCase()}`))) return { ok: false, aide: '`q3` : ce digest ne correspond à aucune image publiée. Recopiez la ligne `Digest: sha256:…` affichée par `docker pull`.' };
+            if (!(await versionsImage()).some((x) => x.name.toLowerCase().startsWith(`sha256:${m[1].toLowerCase()}`))) return { ok: false, aide: cite('q3', c.reponses.q3) + 'Ce digest ne correspond à aucune image publiée. Recopiez la ligne `Digest: sha256:…` affichée par `docker pull`.' };
             return OK;
         },
         bilan: () => [
@@ -251,7 +253,7 @@ const MISSIONS = [
             if (lodashVulnerable(c.lock)) return { ok: false, aide: 'Bien : la CI refuse la faille. Corrigez maintenant la dépendance (point 3).' };
             // Une exécution verte, avec le contrôle, après l'exécution rouge (une CI rouge plus tard ne fait pas reculer)
             if (!c.termines.some((x) => x.conclusion === 'success' && x.created_at > rouge.created_at && audit(c.workflowDe(x.head_sha)))) return rougeOuAttente(c, 'La correction');
-            if (normaliser(c.reponses.q4 || '') !== 'lodash') return { ok: false, aide: '`q4` : quel paquet le rapport désignait-il ?' };
+            if (!/^lodash\b/.test(normaliser(c.reponses.q4 || ''))) return { ok: false, aide: cite('q4', c.reponses.q4) + (/high|critical|moderate|low/.test(normaliser(c.reponses.q4 || '')) ? 'C\'est la gravité. On demande le nom du paquet. ' : /ghsa|cve/.test(normaliser(c.reponses.q4 || '')) ? 'C\'est le numéro de la faille. On demande le nom du paquet. ' : '') + 'Quel paquet le rapport désignait-il ?' };
             return OK;
         },
         bilan: () => [
